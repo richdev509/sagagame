@@ -21,6 +21,14 @@
       @logout="handleLogout"
       @navigate="handleNavigation"
     />
+
+    <!-- Game Rules Page -->
+    <AdminGameRulesPage
+      v-if="currentPage === 'game-rules'"
+      :admin="admin"
+      @logout="handleLogout"
+      @navigate="handleNavigation"
+    />
   </div>
 </template>
 
@@ -29,6 +37,7 @@ import { ref, onMounted } from 'vue';
 import AdminLoginPage from './pages/AdminLoginPage.vue';
 import AdminDashboard from './pages/AdminDashboard.vue';
 import AdminSettingsPage from './pages/AdminSettingsPage.vue';
+import AdminGameRulesPage from './pages/AdminGameRulesPage.vue';
 
 const currentPage = ref('login');
 const admin = ref(null);

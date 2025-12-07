@@ -18,6 +18,12 @@
         >
           ⚙️ Paramètres
         </button>
+        <button
+          @click="emit('navigate', 'game-rules')"
+          class="nav-btn"
+        >
+          🎯 Règles & Primes
+        </button>
       </div>
       <div class="nav-user">
         <span class="admin-name">👤 {{ admin.username }}</span>
@@ -180,6 +186,324 @@
                 <span>Mode maintenance activé</span>
               </label>
               <small>Bloquer l'accès au site pour maintenance</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Settings -->
+        <div class="settings-group">
+          <h2 class="group-title">🎮 Paramètres de jeu</h2>
+
+          <!-- Bonus quotidien -->
+          <div class="settings-section">
+            <h3 class="section-header">💰 Bonus quotidien</h3>
+
+            <div class="form-group">
+              <label>Montant de base</label>
+              <input
+                v-model.number="settingsData.daily_bonus_base"
+                type="number"
+                min="0"
+                placeholder="50"
+                @input="handleChange"
+              />
+              <small>Coins reçus quotidiennement (niveau 1)</small>
+            </div>
+
+            <div class="form-group">
+              <label>Bonus par niveau</label>
+              <input
+                v-model.number="settingsData.daily_bonus_per_level"
+                type="number"
+                min="0"
+                placeholder="5"
+                @input="handleChange"
+              />
+              <small>Coins supplémentaires par niveau d'expérience</small>
+            </div>
+
+            <div class="form-group">
+              <label>Maximum quotidien</label>
+              <input
+                v-model.number="settingsData.daily_bonus_max"
+                type="number"
+                min="0"
+                placeholder="100"
+                @input="handleChange"
+              />
+              <small>Plafond maximum du bonus quotidien</small>
+            </div>
+          </div>
+
+          <!-- Frais de room -->
+          <div class="settings-section">
+            <h3 class="section-header">🚪 Frais d'entrée des rooms</h3>
+
+            <div class="form-group">
+              <label>Room Easy (mise par défaut)</label>
+              <input
+                v-model.number="settingsData.room_entry_fee_easy"
+                type="number"
+                min="0"
+                placeholder="20"
+                @input="handleChange"
+              />
+              <small>Coins requis pour créer/rejoindre une room Easy</small>
+            </div>
+
+            <div class="form-group">
+              <label>Room Advanced (mise par défaut)</label>
+              <input
+                v-model.number="settingsData.room_entry_fee_advanced"
+                type="number"
+                min="0"
+                placeholder="50"
+                @input="handleChange"
+              />
+              <small>Coins requis pour créer/rejoindre une room Advanced</small>
+            </div>
+
+            <div class="form-group">
+              <label>Room Classic (mise par défaut)</label>
+              <input
+                v-model.number="settingsData.room_entry_fee_classic"
+                type="number"
+                min="0"
+                placeholder="30"
+                @input="handleChange"
+              />
+              <small>Coins requis pour créer/rejoindre une room Classic</small>
+            </div>
+
+            <div class="form-group">
+              <label>Room Custom (mise par défaut)</label>
+              <input
+                v-model.number="settingsData.room_entry_fee_custom"
+                type="number"
+                min="0"
+                placeholder="0"
+                @input="handleChange"
+              />
+              <small>Coins requis pour créer/rejoindre une room Custom</small>
+            </div>
+
+            <div class="form-group">
+              <label>Mise minimale</label>
+              <input
+                v-model.number="settingsData.room_min_bet"
+                type="number"
+                min="0"
+                placeholder="0"
+                @input="handleChange"
+              />
+              <small>Montant minimum qu'un joueur peut miser</small>
+            </div>
+
+            <div class="form-group">
+              <label>Mise maximale</label>
+              <input
+                v-model.number="settingsData.room_max_bet"
+                type="number"
+                min="0"
+                placeholder="1000"
+                @input="handleChange"
+              />
+              <small>Montant maximum qu'un joueur peut miser</small>
+            </div>
+          </div>
+
+          <!-- Récompenses -->
+          <div class="settings-section">
+            <h3 class="section-header">🏆 Récompenses de victoire</h3>
+
+            <div class="form-group">
+              <label>Pourcentage de gain (%)</label>
+              <input
+                v-model.number="settingsData.win_reward_percentage"
+                type="number"
+                min="100"
+                max="300"
+                placeholder="180"
+                @input="handleChange"
+              />
+              <small>% de la mise totale remportée par le gagnant (180 = gagne 180% de sa mise)</small>
+            </div>
+
+            <div class="form-group">
+              <label>Bonus coins de victoire</label>
+              <input
+                v-model.number="settingsData.win_bonus_coins"
+                type="number"
+                min="0"
+                placeholder="10"
+                @input="handleChange"
+              />
+              <small>Coins bonus ajoutés à chaque victoire</small>
+            </div>
+
+            <div class="form-group">
+              <label>XP par victoire</label>
+              <input
+                v-model.number="settingsData.win_xp_reward"
+                type="number"
+                min="0"
+                placeholder="50"
+                @input="handleChange"
+              />
+              <small>Points d'expérience gagnés pour une victoire</small>
+            </div>
+          </div>
+
+          <!-- Défaite et match nul -->
+          <div class="settings-section">
+            <h3 class="section-header">😢 Récompenses de défaite & match nul</h3>
+
+            <div class="form-group">
+              <label>XP par défaite</label>
+              <input
+                v-model.number="settingsData.lose_xp_reward"
+                type="number"
+                min="0"
+                placeholder="10"
+                @input="handleChange"
+              />
+              <small>Points d'expérience gagnés pour une défaite</small>
+            </div>
+
+            <div class="form-group">
+              <label>Coins de consolation</label>
+              <input
+                v-model.number="settingsData.lose_consolation_coins"
+                type="number"
+                min="0"
+                placeholder="5"
+                @input="handleChange"
+              />
+              <small>Coins offerts au perdant pour l'encourager</small>
+            </div>
+
+            <div class="form-group">
+              <label>Remboursement match nul (%)</label>
+              <input
+                v-model.number="settingsData.draw_coins_return"
+                type="number"
+                min="0"
+                max="100"
+                placeholder="100"
+                @input="handleChange"
+              />
+              <small>% de la mise retournée en cas de match nul (100 = remboursement complet)</small>
+            </div>
+
+            <div class="form-group">
+              <label>XP par match nul</label>
+              <input
+                v-model.number="settingsData.draw_xp_reward"
+                type="number"
+                min="0"
+                placeholder="20"
+                @input="handleChange"
+              />
+              <small>Points d'expérience gagnés pour un match nul</small>
+            </div>
+          </div>
+
+          <!-- Timeouts et limites -->
+          <div class="settings-section">
+            <h3 class="section-header">⏱️ Limites de temps</h3>
+
+            <div class="form-group">
+              <label>Temps limite par défaut (secondes)</label>
+              <input
+                v-model.number="settingsData.default_turn_time_limit"
+                type="number"
+                min="60"
+                placeholder="300"
+                @input="handleChange"
+              />
+              <small>Durée par défaut pour un tour de jeu</small>
+            </div>
+
+            <div class="form-group">
+              <label>Temps limite minimum (secondes)</label>
+              <input
+                v-model.number="settingsData.min_turn_time_limit"
+                type="number"
+                min="30"
+                placeholder="60"
+                @input="handleChange"
+              />
+              <small>Durée minimale qu'un joueur peut choisir</small>
+            </div>
+
+            <div class="form-group">
+              <label>Temps limite maximum (secondes)</label>
+              <input
+                v-model.number="settingsData.max_turn_time_limit"
+                type="number"
+                min="60"
+                placeholder="600"
+                @input="handleChange"
+              />
+              <small>Durée maximale qu'un joueur peut choisir</small>
+            </div>
+          </div>
+
+          <!-- Système de progression -->
+          <div class="settings-section">
+            <h3 class="section-header">📈 Système de progression</h3>
+
+            <div class="form-group">
+              <label>Bonus d'inscription</label>
+              <input
+                v-model.number="settingsData.registration_bonus"
+                type="number"
+                min="0"
+                placeholder="100"
+                @input="handleChange"
+              />
+              <small>Coins offerts lors de la création d'un compte</small>
+            </div>
+
+            <div class="form-group">
+              <label>XP par niveau</label>
+              <input
+                v-model.number="settingsData.xp_per_level"
+                type="number"
+                min="50"
+                placeholder="100"
+                @input="handleChange"
+              />
+              <small>Points d'expérience nécessaires pour monter de niveau</small>
+            </div>
+
+            <div class="form-group">
+              <label>Récompense de montée de niveau</label>
+              <input
+                v-model.number="settingsData.level_up_coin_reward"
+                type="number"
+                min="0"
+                placeholder="50"
+                @input="handleChange"
+              />
+              <small>Coins gagnés à chaque nouveau niveau atteint</small>
+            </div>
+          </div>
+
+          <!-- Power-ups -->
+          <div class="settings-section">
+            <h3 class="section-header">⚡ Power-ups</h3>
+
+            <div class="form-group">
+              <label>Power-ups requis (mode Custom)</label>
+              <input
+                v-model.number="settingsData.custom_mode_powerup_required"
+                type="number"
+                min="0"
+                placeholder="1"
+                @input="handleChange"
+              />
+              <small>Nombre minimum de power-ups pour accéder au mode Custom</small>
             </div>
           </div>
         </div>

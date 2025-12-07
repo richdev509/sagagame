@@ -18,6 +18,12 @@
         >
           ⚙️ Paramètres
         </button>
+        <button
+          @click="emit('navigate', 'game-rules')"
+          class="nav-btn"
+        >
+          🎯 Règles & Primes
+        </button>
       </div>
       <div class="nav-user">
         <span class="admin-name">👤 {{ admin.username }}</span>

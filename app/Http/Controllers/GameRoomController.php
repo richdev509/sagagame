@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\GameRoom;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\LevelService;
 use Illuminate\Http\Request;
@@ -82,13 +83,20 @@ class GameRoomController extends Controller
      */
     public function store(Request $request)
     {
+        // Charger les limites depuis la DB
+        $minBet = Setting::get('room_min_bet', 0);
+        $maxBet = Setting::get('room_max_bet', 1000);
+        $minTime = Setting::get('min_turn_time_limit', 60);
+        $maxTime = Setting::get('max_turn_time_limit', 600);
+        $defaultTime = Setting::get('default_turn_time_limit', 300);
+
         $request->validate([
             'name' => 'required|string|max:255',
-            'bet_amount' => 'nullable|integer|min:0|max:1000',
+            'bet_amount' => "nullable|integer|min:{$minBet}|max:{$maxBet}",
             'privacy' => 'required|in:public,private',
             'game_type' => 'required|in:easy,advanced,custom,classic',
             'custom_grid_size' => 'nullable|integer|min:7|max:10',
-            'time_limit' => 'nullable|integer|min:60|max:600'
+            'time_limit' => "nullable|integer|min:{$minTime}|max:{$maxTime}"
         ]);
 
         $user = Auth::user();
@@ -96,17 +104,25 @@ class GameRoomController extends Controller
         // Restrictions pour le mode personnalisé
         if ($request->game_type === 'custom') {
             // Vérifier que le joueur possède au moins 1 power-up
+            $minPowerUps = Setting::get('custom_mode_powerup_required', 1);
             $powerUpCount = $user->powerUps()->sum('quantity');
-            if ($powerUpCount < 1) {
+            if ($powerUpCount < $minPowerUps) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Le mode personnalisé nécessite au moins 1 objet. Visitez la boutique pour en acheter.'
+                    'message' => 'Le mode personnalisé nécessite au moins ' . $minPowerUps . ' objet(s). Visitez la boutique pour en acheter.'
                 ], 403);
             }
         }
 
-        // Définir la mise (0 par défaut pour le mode custom)
-        $betAmount = $request->bet_amount ?? ($request->game_type === 'custom' ? 0 : 20);
+        // Définir la mise selon le type de room (valeurs depuis la DB)
+        $defaultBets = [
+            'easy' => Setting::get('room_entry_fee_easy', 20),
+            'advanced' => Setting::get('room_entry_fee_advanced', 50),
+            'classic' => Setting::get('room_entry_fee_classic', 30),
+            'custom' => Setting::get('room_entry_fee_custom', 0)
+        ];
+
+        $betAmount = $request->bet_amount ?? ($defaultBets[$request->game_type] ?? 20);
 
         // Vérifier que l'utilisateur a assez de coins si mise > 0
         if ($betAmount > 0 && $user->coins < $betAmount) {
@@ -136,7 +152,7 @@ class GameRoomController extends Controller
             'bet_amount' => $betAmount,
             'privacy' => $request->privacy,
             'game_type' => $request->game_type,
-            'time_limit' => $request->time_limit ?? 300,
+            'time_limit' => $request->time_limit ?? $defaultTime,
             'current_grid_size' => $initialGridSize,
             'custom_grid_size' => $customGridSize,
             'status' => 'waiting'
@@ -185,11 +201,12 @@ class GameRoomController extends Controller
 
         // Vérifier l'accès au mode personnalisé
         if ($room->game_type === 'custom') {
+            $minPowerUps = Setting::get('custom_mode_powerup_required', 1);
             $powerUpCount = $user->powerUps()->sum('quantity');
-            if ($powerUpCount < 1) {
+            if ($powerUpCount < $minPowerUps) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Le mode personnalisé nécessite au moins 1 objet. Visitez la boutique pour en acheter.'
+                    'message' => 'Le mode personnalisé nécessite au moins ' . $minPowerUps . ' objet(s). Visitez la boutique pour en acheter.'
                 ], 403);
             }
         }
@@ -449,8 +466,12 @@ class GameRoomController extends Controller
             $winner = User::find($winnerId);
             $loser = $user;
 
-            // Le gagnant récupère les deux mises
-            $winner->coins += ($room->bet_amount * 2);
+            // Le gagnant récupère le pot - frais (pas de multiplicateur ni bonus en cas d'abandon)
+            $pot = $room->bet_amount * 2;
+            $tableFee = $this->calculateTableFee($room->bet_amount, false, $room->game_type);
+            $winAmount = $pot - $tableFee;
+
+            $winner->coins += $winAmount;
             $winner->wins++;
             $winner->total_games++;
             $winner->save();
@@ -897,9 +918,10 @@ class GameRoomController extends Controller
         $winnerUser = User::find($winnerId);
         $loserUser = User::find($loserId);
 
-        // Calcul du gain selon l'alignement
-        $multiplier = $alignmentLength; // 3→3x, 4→4x, 5→5x, 6→6x, 7→7x
-        $winAmount = $room->bet_amount * $multiplier;
+        // Calcul du gain selon l'alignement (depuis paramètres configurables)
+        $pot = $room->bet_amount * 2; // Pot total (2 joueurs ont misé)
+        $multiplier = Setting::get("alignment_multiplier_{$alignmentLength}", $alignmentLength);
+        $grossWin = $pot * $multiplier; // Gain brut = pot × multiplicateur
 
         // Frais de table dynamiques selon la mise
         $tableFee = $this->calculateTableFee($room->bet_amount, false, $room->game_type);
@@ -908,7 +930,8 @@ class GameRoomController extends Controller
         $levelService = new LevelService();
         $levelBonus = $levelService->getWinBonus($winnerUser->level);
 
-        $netWinAmount = $winAmount - $tableFee + $levelBonus;
+        // Gain net = gain brut - frais + bonus
+        $netWinAmount = $grossWin - $tableFee + $levelBonus;
 
         $levelUpData = null;
 
@@ -1038,34 +1061,34 @@ class GameRoomController extends Controller
         }
 
         if ($isDraw) {
-            // Frais pour match nul (50% des frais normaux)
+            // Frais pour match nul (depuis paramètres configurables)
             if ($betAmount >= 700) {
-                return 75; // 50% de 150
+                return Setting::get('draw_table_fee_700_plus', 75);
             } elseif ($betAmount >= 400) {
-                return 40; // 50% de 80
+                return Setting::get('draw_table_fee_400_699', 40);
             } elseif ($betAmount >= 200) {
-                return 20; // 50% de 40
+                return Setting::get('draw_table_fee_200_399', 20);
             } elseif ($betAmount >= 100) {
-                return 10; // 50% de 20
+                return Setting::get('draw_table_fee_100_199', 10);
             } elseif ($betAmount >= 50) {
-                return 5; // 50% de 10
+                return Setting::get('draw_table_fee_50_99', 5);
             } else {
-                return 3; // 50% de 5 (arrondi)
+                return Setting::get('draw_table_fee_0_49', 3);
             }
         } else {
-            // Frais pour victoire (proportionnels à la mise)
+            // Frais pour victoire (depuis paramètres configurables)
             if ($betAmount >= 700) {
-                return 150; // ~21% pour mise 700+
+                return Setting::get('table_fee_700_plus', 150);
             } elseif ($betAmount >= 400) {
-                return 80; // 20-13% pour mise 400-699
+                return Setting::get('table_fee_400_699', 80);
             } elseif ($betAmount >= 200) {
-                return 40; // 20-10% pour mise 200-399
+                return Setting::get('table_fee_200_399', 40);
             } elseif ($betAmount >= 100) {
-                return 20; // 20-10% pour mise 100-199
+                return Setting::get('table_fee_100_199', 20);
             } elseif ($betAmount >= 50) {
-                return 10; // 20-10% pour mise 50-99
+                return Setting::get('table_fee_50_99', 10);
             } else {
-                return 5; // 25-12% pour mise 20-49
+                return Setting::get('table_fee_0_49', 5);
             }
         }
     }

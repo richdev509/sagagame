@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -41,11 +42,14 @@ class AuthController extends Controller
         }
 
         try {
+            // Bonus d'inscription depuis la DB
+            $registrationBonus = Setting::get('registration_bonus', 100);
+
             $user = User::create([
                 'username' => $request->username,
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
-                'coins' => 500, // Bonus de bienvenue
+                'coins' => $registrationBonus,
                 'last_active' => now(),
             ]);
 
@@ -224,8 +228,12 @@ class AuthController extends Controller
                 ], 400);
             }
 
-            // Ajouter le bonus (50-100 coins selon le niveau)
-            $bonusAmount = min(50 + ($user->level * 5), 100);
+            // Ajouter le bonus (valeurs depuis la DB)
+            $bonusBase = Setting::get('daily_bonus_base', 50);
+            $bonusPerLevel = Setting::get('daily_bonus_per_level', 5);
+            $bonusMax = Setting::get('daily_bonus_max', 100);
+
+            $bonusAmount = min($bonusBase + ($user->level * $bonusPerLevel), $bonusMax);
             $user->increment('coins', $bonusAmount);
             $user->update([
                 'daily_bonus_claimed' => true,

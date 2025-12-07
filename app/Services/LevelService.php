@@ -45,7 +45,7 @@ class LevelService
      */
     public function getWinBonus(int $level): int
     {
-        return self::LEVELS[$level]['bonus'] ?? 0;
+        return \App\Models\Setting::get("level_{$level}_win_bonus", self::LEVELS[$level]['bonus'] ?? 0);
     }
 
     /**
@@ -83,7 +83,7 @@ class LevelService
             return $result; // Niveau max atteint
         }
 
-        $winsRequired = self::LEVELS[$nextLevel]['wins_required'];
+        $winsRequired = \App\Models\Setting::get("level_{$nextLevel}_wins_required", self::LEVELS[$nextLevel]['wins_required']);
 
         if ($user->wins >= $winsRequired) {
             // Montée de niveau !
@@ -156,8 +156,8 @@ class LevelService
             ];
         }
 
-        $currentLevelWins = self::LEVELS[$currentLevel]['wins_required'];
-        $nextLevelWins = self::LEVELS[$nextLevel]['wins_required'];
+        $currentLevelWins = \App\Models\Setting::get("level_{$currentLevel}_wins_required", self::LEVELS[$currentLevel]['wins_required']);
+        $nextLevelWins = \App\Models\Setting::get("level_{$nextLevel}_wins_required", self::LEVELS[$nextLevel]['wins_required']);
         $winsInCurrentLevel = $user->wins - $currentLevelWins;
         $winsNeededForNext = $nextLevelWins - $currentLevelWins;
         $progressPercent = ($winsInCurrentLevel / $winsNeededForNext) * 100;
