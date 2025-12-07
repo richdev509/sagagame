@@ -18,9 +18,23 @@ class User extends Authenticatable
      * @var list<string>
      */
     protected $fillable = [
-        'name',
+        'username',
         'email',
         'password',
+        'coins',
+        'wins',
+        'losses',
+        'draws',
+        'total_games',
+        'win_streak',
+        'max_win_streak',
+        'total_coins_won',
+        'total_coins_lost',
+        'level',
+        'xp',
+        'daily_bonus_claimed',
+        'last_daily_bonus',
+        'last_active',
     ];
 
     /**
@@ -43,6 +57,19 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'last_daily_bonus' => 'datetime',
+            'last_active' => 'datetime',
+            'daily_bonus_claimed' => 'boolean',
         ];
+    }
+
+    /**
+     * Les power-ups possédés par l'utilisateur
+     */
+    public function powerUps()
+    {
+        return $this->belongsToMany(PowerUp::class, 'user_power_ups')
+                    ->withPivot('quantity')
+                    ->withTimestamps();
     }
 }

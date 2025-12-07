@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET_KEY'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+    ],
+
+    'moncash' => [
+        'base_url' => env('MONCASH_BASE_URL', 'https://sandbox.moncashbutton.digicelgroup.com'),
+        'payment_url' => env('MONCASH_PAYMENT_URL', 'https://sandbox.moncashbutton.digicelgroup.com/Moncash-middleware/Payment/Redirect'),
+        'client_id' => env('MONCASH_CLIENT_ID'),
+        'client_secret' => env('MONCASH_CLIENT_SECRET'),
+    ],
+
 ];

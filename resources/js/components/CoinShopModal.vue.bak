@@ -1,0 +1,93 @@
+﻿<template>
+  <transition name="modal-fade">
+    <div v-if="isVisible" class="modal-overlay" @click.self="closeModal">
+      <div class="modal-container">
+        <!-- Header -->
+        <div class="modal-header">
+          <h2 class="modal-title"> ACHETER DES COINS</h2>
+          <button @click="closeModal" class="close-btn"></button>
+        </div>
+
+        <!-- Payment Method Selection -->
+        <div class="payment-method-selector">
+          <h3>Méthode de paiement</h3>
+          <div class="method-buttons">
+            <button
+              @click="paymentMethod = 'card'"
+              :class="['method-btn', { active: paymentMethod === 'card' }]"
+            >
+               Carte bancaire
+            </button>
+            <button
+              @click="paymentMethod = 'mobile'"
+              :class="['method-btn', { active: paymentMethod === 'mobile' }]"
+            >
+               Paiement mobile
+            </button>
+          </div>
+        </div>
+
+        <!-- Coins Amount Input -->
+        <div class="modal-body">
+          <div class="form-section">
+            <label for="coins-amount">Montant de coins à acheter</label>
+            <input
+              id="coins-amount"
+              v-model.number="coinsAmount"
+              type="number"
+              min="500"
+              step="100"
+              placeholder="Minimum 500 coins"
+              @input="calculatePrice"
+            />
+            <div class="amount-info">
+              <span v-if="coinsAmount >= 500" class="price-display">
+                Prix: {{ formatPrice() }}
+              </span>
+              <span v-else class="error-text">Minimum 500 coins requis</span>
+            </div>
+          </div>
+
+          <!-- Info message for card payment -->
+          <div v-if="paymentMethod === 'card'" class="card-payment-section">
+            <h3 class="section-title"> Informations de carte</h3>
+
+            <!-- Stripe Card Element -->
+            <div id="card-element" class="stripe-card-element"></div>
+            <div v-if="cardError" class="card-error">{{ cardError }}</div>
+          </div>
+
+          <!-- Info message for mobile payment -->
+          <div v-if="paymentMethod === 'mobile'" class="info-box">
+            <p> Vous serez redirigé vers MonCash pour finaliser votre paiement mobile.</p>
+          </div>
+        </div>
+
+        <!-- Action Button -->
+        <div class="modal-footer">
+          <button
+            @click="processPurchase"
+            :disabled="!canPurchase || purchasing"
+            class="btn-purchase"
+          >
+            {{ purchasing ? 'Traitement...' : 'ACHETER' }}
+          </button>
+        </div>
+
+        <!-- Payment Info -->
+        <div class="payment-info">
+          <p> Paiement sécurisé - {{ paymentMethod === 'card' ? 'Stripe' : 'MonCash' }}</p>
+        </div>
+
+        <!-- Toast notification -->
+        <transition name="toast-fade">
+          <div v-if="toast.show" :class="['toast', toast.type]">
+            {{ toast.message }}
+          </div>
+        </transition>
+      </div>
+    </div>
+  </transition>
+</template>
+
+<script setup>
