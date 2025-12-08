@@ -77,6 +77,29 @@
         </button>
       </div>
 
+      <!-- Jackpot Section -->
+      <div class="jackpot-banner" @click="openJackpotQueue">
+        <div class="jackpot-glow"></div>
+        <div class="jackpot-content">
+          <div class="jackpot-icon">🏆</div>
+          <div class="jackpot-info">
+            <div class="jackpot-title">CAGNOTTE HEBDOMADAIRE</div>
+            <div class="jackpot-amount">{{ formatCoins(jackpotPool) }}</div>
+            <div class="jackpot-subtitle">Top 10 partagent le Prize Pool • Cliquez pour rejoindre !</div>
+          </div>
+        </div>
+        <div class="jackpot-stats">
+          <div class="jackpot-stat">
+            <span class="stat-value">{{ jackpotMatches }}</span>
+            <span class="stat-label">Matchs</span>
+          </div>
+          <div class="jackpot-stat">
+            <span class="stat-value">{{ jackpotEntryFee }} 🪙</span>
+            <span class="stat-label">Entrée</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Secondary Actions (Shop & Inventory) -->
       <div class="secondary-actions">
         <button @click="openShop" class="secondary-btn shop-btn">
@@ -198,15 +221,30 @@
       @close="closeCoinShop"
       @purchase-success="handleCoinPurchaseSuccess"
     />
+
+    <!-- Jackpot Queue Modal -->
+    <JackpotQueueModal
+      :show="showJackpotQueueModal"
+      :userCoins="userCoins"
+      @close="closeJackpotQueue"
+      @matched="handleJackpotMatched"
+      @update-coins="fetchUserData"
+    />
   </div>
 
   <!-- Game Room -->
   <GameRoom
-    v-else
+    v-else-if="showGameRoom"
     :roomData="currentRoomData"
     @leave="handleLeaveRoom"
     @backHome="handleBackHome"
     @refreshUser="$emit('refreshUser')"
+  />
+
+  <!-- Jackpot Game Room -->
+  <JackpotGameRoom
+    v-else-if="showJackpotGameRoom"
+    :roomId="jackpotRoomId"
   />
 </template>
 
@@ -222,7 +260,9 @@ import RoomListModal from './RoomListModal.vue';
 import ShopModal from './ShopModal.vue';
 import InventoryModal from './InventoryModal.vue';
 import CoinShopModal from './CoinShopModal.vue';
+import JackpotQueueModal from './JackpotQueueModal.vue';
 import GameRoom from './GameRoom.vue';
+import JackpotGameRoom from './JackpotGameRoom.vue';
 
 export default {
   name: 'HomePage',
@@ -264,7 +304,9 @@ export default {
     ShopModal,
     InventoryModal,
     CoinShopModal,
-    GameRoom
+    JackpotQueueModal,
+    GameRoom,
+    JackpotGameRoom
   },
   data() {
     return {
@@ -276,6 +318,12 @@ export default {
       showShopModal: false,
       showInventoryModal: false,
       showCoinShopModal: false,
+      showJackpotQueueModal: false,
+      showJackpotGameRoom: false,
+      jackpotRoomId: null,
+      jackpotPool: 0,
+      jackpotMatches: 0,
+      jackpotEntryFee: 50,
       inventoryCount: 0,
       showGameRoom: false,
       currentRoomData: null,
@@ -307,6 +355,7 @@ export default {
     }
   },
   mounted() {
+    this.fetchJackpotInfo();
     // Vérifier si le joueur a une partie en cours au chargement
     this.checkActiveGame();
     // Charger le compteur d'inventaire
@@ -599,6 +648,53 @@ export default {
       } catch (error) {
         console.error('Erreur chargement inventaire:', error);
       }
+    },
+    openJackpotQueue() {
+      this.showJackpotQueueModal = true;
+    },
+    closeJackpotQueue() {
+      this.showJackpotQueueModal = false;
+    },
+    handleJackpotMatched(roomId) {
+      console.log('=== MATCH TROUVÉ ===');
+      console.log('Match trouvé! Room ID:', roomId);
+      console.log('Type de roomId:', typeof roomId);
+
+      if (!roomId) {
+        console.error('❌ Room ID est undefined ou null!');
+        alert('Erreur: ID de room manquant');
+        return;
+      }
+
+      console.log('✅ Configuration de la room jackpot...');
+
+      // Fermer d'abord le modal de queue
+      this.showJackpotQueueModal = false;
+
+      // Puis ouvrir la room avec un léger délai pour s'assurer que Vue a mis à jour
+      this.$nextTick(() => {
+        this.jackpotRoomId = roomId;
+        this.showJackpotGameRoom = true;
+        console.log('✅ Room jackpot ouverte avec ID:', this.jackpotRoomId);
+        console.log('✅ showJackpotGameRoom:', this.showJackpotGameRoom);
+      });
+    },
+    async fetchJackpotInfo() {
+      try {
+        const response = await fetch('/jackpot/current');
+        const data = await response.json();
+        this.jackpotPool = data.total_pool;
+        this.jackpotMatches = data.total_matches;
+        this.jackpotEntryFee = data.entry_fee;
+      } catch (error) {
+        console.error('Erreur chargement jackpot:', error);
+      }
+    },
+    async fetchUserData() {
+      this.$emit('refreshUser');
+    },
+    formatCoins(amount) {
+      return amount.toLocaleString() + ' 🪙';
     }
   }
 };
@@ -1031,6 +1127,109 @@ export default {
   .missions-section {
     padding: 20px;
   }
+}
+
+/* Jackpot Banner Styles */
+.jackpot-banner {
+  position: relative;
+  margin: 2rem 0;
+  padding: 2rem;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-radius: 24px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 10px 30px rgba(245, 158, 11, 0.3);
+}
+
+.jackpot-banner:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 15px 40px rgba(245, 158, 11, 0.5);
+}
+
+.jackpot-glow {
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.3) 0%, transparent 70%);
+  animation: jackpot-glow 3s ease-in-out infinite;
+}
+
+@keyframes jackpot-glow {
+  0%, 100% { transform: translate(0, 0); opacity: 0.3; }
+  50% { transform: translate(10%, 10%); opacity: 0.6; }
+}
+
+.jackpot-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  z-index: 1;
+}
+
+.jackpot-icon {
+  font-size: 4rem;
+  animation: bounce 2s infinite;
+}
+
+.jackpot-info {
+  flex: 1;
+}
+
+.jackpot-title {
+  font-size: 1.5rem;
+  font-weight: bold;
+  color: white;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+  margin-bottom: 0.5rem;
+  letter-spacing: 2px;
+}
+
+.jackpot-amount {
+  font-size: 2.5rem;
+  font-weight: bold;
+  color: #fff;
+  text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.4);
+  margin-bottom: 0.5rem;
+}
+
+.jackpot-subtitle {
+  font-size: 0.875rem;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.jackpot-stats {
+  display: flex;
+  gap: 2rem;
+  position: relative;
+  z-index: 1;
+}
+
+.jackpot-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+}
+
+.stat-value {
+  font-size: 1.25rem;
+  font-weight: bold;
+  color: white;
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.8);
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
 
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\GameRoomController;
 use App\Http\Controllers\PowerUpController;
 use App\Http\Controllers\CoinShopController;
 use App\Http\Controllers\PaymentCallbackController;
+use App\Http\Controllers\JackpotController;
 use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\SettingsController;
@@ -31,6 +32,18 @@ Route::middleware('auth')->group(function () {
     Route::post('/rooms/{id}/leave', [GameRoomController::class, 'leave']);
     Route::post('/rooms/{id}/move', [GameRoomController::class, 'makeMove']);
     Route::post('/rooms/{id}/heartbeat', [GameRoomController::class, 'heartbeat']);
+
+    // Jackpot routes
+    Route::get('/jackpot/room/{id}', function($id) {
+        return view('jackpot-room', ['roomId' => $id]);
+    })->name('jackpot.room');
+    Route::post('/jackpot/join-queue', [JackpotController::class, 'joinQueue']);
+    Route::get('/jackpot/check-match', [JackpotController::class, 'checkMatch']);
+    Route::post('/jackpot/leave-queue', [JackpotController::class, 'leaveQueue']);
+    Route::get('/jackpot/current', [JackpotController::class, 'getCurrentJackpot']);
+    Route::get('/jackpot/leaderboard', [JackpotController::class, 'getLeaderboard']);
+    Route::get('/jackpot/room-data/{id}', [JackpotController::class, 'getRoom']);
+    Route::post('/jackpot/room/{id}/move', [JackpotController::class, 'makeMove']);
 
     // Power-ups routes (web)
     Route::get('/api/power-ups', [PowerUpController::class, 'index']);
