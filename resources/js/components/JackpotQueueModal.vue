@@ -69,10 +69,23 @@
                 </div>
             </div>
 
+            <!-- Queue Timeout -->
+            <div v-else-if="queueTimeout" class="text-center py-8">
+                <div class="text-6xl mb-4">⏰</div>
+                <p class="text-xl text-red-400 font-semibold mb-2">Aucun joueur trouvé</p>
+                <p class="text-gray-400 text-sm mb-4">Réessayez dans 1 minute</p>
+                <button 
+                    @click="closeModal" 
+                    class="px-6 py-2 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold rounded-lg transition-all"
+                >
+                    Fermer
+                </button>
+            </div>
+
             <div v-else-if="inQueue" class="text-center py-8">
                 <div class="animate-spin rounded-full h-16 w-16 border-4 border-yellow-500 border-t-transparent mx-auto mb-4"></div>
                 <p class="text-xl text-yellow-400 font-semibold mb-2">Recherche d'adversaire...</p>
-                <p class="text-gray-400 text-sm">Veuillez patienter</p>
+                <p class="text-gray-400 text-sm">{{ waitingPlayers }} joueur(s) en attente</p>
             </div>
 
             <!-- Info frais d'entrée -->
@@ -163,15 +176,23 @@ export default {
             totalPool: 0,
             totalMatches: 0,
             entryFee: 50,
-            checkInterval: null
+            checkInterval: null,
+            heartbeatInterval: null,
+            pollingAttempts: 0,
+            maxPollingAttempts: 30, // 30 tentatives = ~1 minute (2s + 3s + 5s + ... + 15s)
+            currentPollingDelay: 2000, // Commence à 2 secondes
+            waitingPlayers: 0,
+            queueTimeout: false
         };
     },
     watch: {
         show(val) {
             if (val) {
                 this.fetchJackpotInfo();
+                this.resetQueueState();
             } else {
                 this.stopPolling();
+                this.stopHeartbeat();
             }
         }
     },
@@ -215,6 +236,7 @@ export default {
                         // En attente
                         this.inQueue = true;
                         this.startPolling();
+                        this.startHeartbeat();
                     }
                     // Mettre à jour le solde
                     this.$emit('update-coins');
@@ -229,30 +251,105 @@ export default {
             }
         },
         startPolling() {
-            this.checkInterval = setInterval(async () => {
+            this.pollingAttempts = 0;
+            this.currentPollingDelay = 2000;
+            this.queueTimeout = false;
+            this.checkForMatch();
+        },
+        async checkForMatch() {
+            if (this.queueTimeout || this.matchFound) return;
+
+            this.pollingAttempts++;
+
+            try {
+                const response = await window.axios.get('/jackpot/check-match');
+                const data = response.data;
+
+                if (data.matched) {
+                    console.log('Match trouvé via polling! Room ID:', data.room_id);
+                    this.stopPolling();
+                    this.stopHeartbeat();
+                    this.matchFound = true;
+                    this.inQueue = false;
+
+                    // Après 3 secondes d'animation, vérifier et rediriger
+                    setTimeout(async () => {
+                        await this.verifyAndRedirectToRoom(data.room_id);
+                    }, 3000);
+                    return;
+                }
+
+                // Vérifier si timeout (1 minute)
+                if (this.pollingAttempts >= this.maxPollingAttempts) {
+                    this.handleQueueTimeout();
+                    return;
+                }
+
+                // Backoff exponentiel
+                if (this.pollingAttempts <= 1) {
+                    this.currentPollingDelay = 2000; // 2s
+                } else if (this.pollingAttempts <= 2) {
+                    this.currentPollingDelay = 3000; // 3s
+                } else if (this.pollingAttempts <= 3) {
+                    this.currentPollingDelay = 5000; // 5s
+                } else if (this.pollingAttempts <= 5) {
+                    this.currentPollingDelay = 8000; // 8s
+                } else {
+                    this.currentPollingDelay = 15000; // 15s max
+                }
+
+                // Planifier la prochaine vérification
+                this.checkInterval = setTimeout(() => this.checkForMatch(), this.currentPollingDelay);
+
+            } catch (error) {
+                console.error('Erreur lors de la vérification:', error);
+                // Réessayer avec le même délai
+                this.checkInterval = setTimeout(() => this.checkForMatch(), this.currentPollingDelay);
+            }
+        },
+        handleQueueTimeout() {
+            this.queueTimeout = true;
+            this.inQueue = false;
+            this.stopPolling();
+            this.stopHeartbeat();
+            
+            // Quitter la queue automatiquement
+            window.axios.post('/jackpot/leave-queue').catch(err => console.error(err));
+        },
+        startHeartbeat() {
+            // Envoyer heartbeat toutes les 5 secondes
+            this.heartbeatInterval = setInterval(async () => {
                 try {
-                    const response = await window.axios.get('/jackpot/check-match');
+                    const response = await window.axios.post('/jackpot/queue/heartbeat');
                     const data = response.data;
-
-                    if (data.matched) {
-                        console.log('Match trouvé via polling! Room ID:', data.room_id);
+                    
+                    if (data.success) {
+                        this.waitingPlayers = data.waiting_players || 0;
+                    } else {
+                        // Si pas dans la queue, arrêter
+                        this.stopHeartbeat();
                         this.stopPolling();
-                        this.matchFound = true;
-                        this.inQueue = false;
-
-                        // Après 3 secondes d'animation, vérifier et rediriger
-                        setTimeout(async () => {
-                            await this.verifyAndRedirectToRoom(data.room_id);
-                        }, 3000);
                     }
                 } catch (error) {
-                    console.error('Erreur lors de la vérification:', error);
+                    console.error('Erreur heartbeat:', error);
                 }
-            }, 1000); // Vérifier chaque seconde
+            }, 5000);
+        },
+        stopHeartbeat() {
+            if (this.heartbeatInterval) {
+                clearInterval(this.heartbeatInterval);
+                this.heartbeatInterval = null;
+            }
+        },
+        resetQueueState() {
+            this.pollingAttempts = 0;
+            this.currentPollingDelay = 2000;
+            this.queueTimeout = false;
+            this.waitingPlayers = 0;
         },
         stopPolling() {
             if (this.checkInterval) {
-                clearInterval(this.checkInterval);
+                clearTimeout(this.checkInterval);
                 this.checkInterval = null;
             }
         },
@@ -260,6 +357,7 @@ export default {
             try {
                 await window.axios.post('/jackpot/leave-queue');
                 this.stopPolling();
+                this.stopHeartbeat();
                 this.closeModal();
             } catch (error) {
                 console.error('Erreur:', error);
@@ -268,7 +366,9 @@ export default {
         closeModal() {
             this.inQueue = false;
             this.matchFound = false;
+            this.queueTimeout = false;
             this.stopPolling();
+            this.stopHeartbeat();
             this.$emit('close');
         },
         formatCoins(amount) {

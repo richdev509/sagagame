@@ -78,6 +78,25 @@
         </div>
       </div>
 
+      <!-- Disconnection Banner -->
+      <div v-if="gracePeriodActive && !gameOver" class="disconnection-banner">
+        <div class="banner-content">
+          <span class="warning-icon">⚠️</span>
+          <div class="banner-text">
+            <div class="banner-title">
+              {{ disconnectedPlayer === 'both' ? 'Les deux joueurs déconnectés' : 'Adversaire déconnecté' }}
+            </div>
+            <div class="banner-subtitle">
+              {{ disconnectedPlayer === 'both' ? 'Match sera annulé dans' : 'Victoire par forfait dans' }}
+              <strong>{{ Math.ceil(gracePeriodRemaining) }}s</strong>
+            </div>
+          </div>
+        </div>
+        <div class="grace-period-progress">
+          <div class="progress-bar" :style="{ width: (gracePeriodRemaining / 60 * 100) + '%' }"></div>
+        </div>
+      </div>
+
       <!-- Game Grid -->
       <div class="game-grid-container">
         <div class="game-status" v-if="gameStatus">
@@ -173,9 +192,16 @@ export default {
       turnTimerInterval: null,
       turnStartedAt: null,
       pollInterval: null,
+      activityCheckInterval: null,
       gridSize: 25,
       requiredAlignment: 5,
-      lastMove: null // Pour indiquer le dernier coup joué
+      lastMove: null, // Pour indiquer le dernier coup joué
+      // Gestion déconnexion
+      player1Connected: true,
+      player2Connected: true,
+      disconnectedPlayer: null,
+      gracePeriodActive: false,
+      gracePeriodRemaining: 0
     };
   },
   computed: {
@@ -195,9 +221,11 @@ export default {
   mounted() {
     this.loadRoom();
     this.startPolling();
+    this.startActivityCheck();
   },
   beforeUnmount() {
     this.stopPolling();
+    this.stopActivityCheck();
     if (this.turnTimerInterval) clearInterval(this.turnTimerInterval);
   },
   methods: {
@@ -299,6 +327,52 @@ export default {
       if (this.pollInterval) {
         clearInterval(this.pollInterval);
         this.pollInterval = null;
+      }
+    },
+    startActivityCheck() {
+      this.activityCheckInterval = setInterval(() => {
+        this.checkPlayerActivity();
+      }, 10000); // Vérifier toutes les 10 secondes
+    },
+    stopActivityCheck() {
+      if (this.activityCheckInterval) {
+        clearInterval(this.activityCheckInterval);
+        this.activityCheckInterval = null;
+      }
+    },
+    async checkPlayerActivity() {
+      if (this.gameOver) return;
+
+      try {
+        const response = await fetch(`/jackpot/room/${this.roomId}/check-activity`);
+        const data = await response.json();
+
+        this.player1Connected = data.player1_connected;
+        this.player2Connected = data.player2_connected;
+        this.disconnectedPlayer = data.disconnected_player;
+        this.gracePeriodActive = data.grace_period_active;
+        this.gracePeriodRemaining = data.grace_period_remaining;
+
+        // Si le match est terminé par déconnexion
+        if (data.room_status === 'finished') {
+          this.gameOver = true;
+          this.stopPolling();
+          this.stopActivityCheck();
+          
+          if (data.reason === 'both_disconnected') {
+            this.gameStatus = 'Match annulé - Les deux joueurs déconnectés';
+            this.winner = null;
+          } else if (data.winner_id) {
+            this.winner = data.winner_id === data.player1_id ? 'X' : 'O';
+            const iAmWinner = data.my_id === data.winner_id;
+            this.gameStatus = iAmWinner ? 'Victoire par forfait - Adversaire déconnecté 🏆' : 'Défaite par déconnexion';
+          }
+          
+          // Recharger les données finales
+          await this.loadRoom();
+        }
+      } catch (error) {
+        console.error('Erreur vérification activité:', error);
       }
     },
     async handleCellClick(index) {
@@ -1044,5 +1118,78 @@ export default {
 
 .waiting-badge {
   color: #9ca3af;
+}
+
+/* Disconnection Banner */
+.disconnection-banner {
+  position: fixed;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  border-radius: 12px;
+  padding: 1rem 2rem;
+  box-shadow: 0 10px 30px rgba(251, 191, 36, 0.4);
+  z-index: 1000;
+  min-width: 400px;
+  animation: slideDown 0.3s ease;
+}
+
+.banner-content {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.warning-icon {
+  font-size: 2rem;
+  animation: pulse 1.5s infinite;
+}
+
+.banner-text {
+  flex: 1;
+}
+
+.banner-title {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: #1f2937;
+  margin-bottom: 0.25rem;
+}
+
+.banner-subtitle {
+  font-size: 0.9rem;
+  color: #374151;
+}
+
+.banner-subtitle strong {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: #dc2626;
+}
+
+.grace-period-progress {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+  transition: width 1s linear;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -20px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 </style>

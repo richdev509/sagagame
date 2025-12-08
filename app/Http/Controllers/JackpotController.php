@@ -43,20 +43,25 @@ class JackpotController extends Controller
         // Nettoyer les anciennes entrées et utilisateurs déconnectés
         JackpotQueue::cleanupOld();
 
-        // Vérifier si déjà en queue
-        $existing = JackpotQueue::where('user_id', $user->id)
-            ->where('status', 'waiting')
-            ->first();
-
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'in_queue' => true,
-                'message' => 'Déjà en file d\'attente'
-            ]);
-        }
-
         return DB::transaction(function () use ($user, $entryFee) {
+            // Vérifier si le joueur a déjà un match actif
+            $activeMatch = JackpotRoom::where('status', 'playing')
+                ->where(function($query) use ($user) {
+                    $query->where('player1_id', $user->id)
+                          ->orWhere('player2_id', $user->id);
+                })
+                ->exists();
+
+            if ($activeMatch) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vous avez déjà un match en cours'
+                ], 400);
+            }
+
+            // Supprimer toutes les anciennes entrées de ce joueur (au cas où)
+            JackpotQueue::where('user_id', $user->id)->delete();
+
             // Ajouter à la queue
             $queueEntry = JackpotQueue::create([
                 'user_id' => $user->id,
@@ -64,8 +69,11 @@ class JackpotController extends Controller
                 'joined_at' => now()
             ]);
 
-            // Chercher un adversaire en ligne
-            $opponent = JackpotQueue::findOpponent($user->id);
+            // Chercher un adversaire avec lock pour éviter double-matching
+            $opponent = JackpotQueue::where('user_id', '!=', $user->id)
+                ->where('status', 'waiting')
+                ->lockForUpdate()
+                ->first();
 
             if ($opponent) {
                 // Vérifier que les deux joueurs sont toujours actifs
@@ -89,9 +97,9 @@ class JackpotController extends Controller
                 // Créer le match
                 $room = $this->createMatch($user, $opponent->user, $entryFee);
 
-                // Marquer les deux entrées comme matchées
-                $queueEntry->markMatched();
-                $opponent->markMatched();
+                // Supprimer immédiatement les deux entrées de la queue
+                $queueEntry->delete();
+                $opponent->delete();
 
                 return response()->json([
                     'success' => true,
@@ -116,27 +124,21 @@ class JackpotController extends Controller
     {
         $user = $request->user();
 
-        $queueEntry = JackpotQueue::where('user_id', $user->id)
-            ->where('status', 'matched')
+        // Chercher directement si le joueur a une room active (plus besoin de vérifier queue)
+        $room = JackpotRoom::where('status', 'playing')
+            ->where(function($query) use ($user) {
+                $query->where('player1_id', $user->id)
+                      ->orWhere('player2_id', $user->id);
+            })
+            ->latest()
             ->first();
 
-        if ($queueEntry) {
-            // Trouver la room créée
-            $room = JackpotRoom::where('status', 'playing')
-                ->where(function($query) use ($user) {
-                    $query->where('player1_id', $user->id)
-                          ->orWhere('player2_id', $user->id);
-                })
-                ->latest()
-                ->first();
-
-            if ($room) {
-                return response()->json([
-                    'matched' => true,
-                    'room_id' => $room->id,
-                    'room_code' => $room->code
-                ]);
-            }
+        if ($room) {
+            return response()->json([
+                'matched' => true,
+                'room_id' => $room->id,
+                'room_code' => $room->code
+            ]);
         }
 
         return response()->json(['matched' => false]);
@@ -147,6 +149,18 @@ class JackpotController extends Controller
      */
     private function createMatch($player1, $player2, int $entryFee)
     {
+        // Re-vérifier que les deux joueurs ont assez de coins (protection)
+        $player1->refresh();
+        $player2->refresh();
+
+        if ($player1->coins < $entryFee) {
+            throw new \Exception("Player 1 n'a plus assez de coins");
+        }
+
+        if ($player2->coins < $entryFee) {
+            throw new \Exception("Player 2 n'a plus assez de coins");
+        }
+
         // Déduire les coins
         $player1->decrement('coins', $entryFee);
         $player2->decrement('coins', $entryFee);
@@ -190,6 +204,39 @@ class JackpotController extends Controller
         );
 
         return $room;
+    }
+
+    /**
+     * Heartbeat pour maintenir le joueur actif dans la queue
+     */
+    public function queueHeartbeat(Request $request)
+    {
+        $user = $request->user();
+
+        $queueEntry = JackpotQueue::where('user_id', $user->id)
+            ->where('status', 'waiting')
+            ->first();
+
+        if ($queueEntry) {
+            // Mettre à jour le timestamp (last_active est géré par middleware)
+            $queueEntry->touch();
+            
+            // Compter les joueurs en attente
+            $waitingCount = JackpotQueue::where('status', 'waiting')
+                ->where('user_id', '!=', $user->id)
+                ->count();
+
+            return response()->json([
+                'success' => true,
+                'in_queue' => true,
+                'waiting_players' => $waitingCount
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'in_queue' => false
+        ]);
     }
 
     /**
@@ -544,5 +591,162 @@ class JackpotController extends Controller
         }
 
         return true;
+    }
+
+    /**
+     * Vérifier l'activité des joueurs et gérer les déconnexions
+     */
+    public function checkPlayerActivity(Request $request, $id)
+    {
+        $user = $request->user();
+
+        $room = JackpotRoom::with(['player1', 'player2'])
+            ->where('id', $id)
+            ->where('status', 'playing')
+            ->where(function($query) use ($user) {
+                $query->where('player1_id', $user->id)
+                      ->orWhere('player2_id', $user->id);
+            })
+            ->first();
+
+        if (!$room) {
+            return response()->json(['error' => 'Room introuvable'], 404);
+        }
+
+        $now = now();
+        $disconnectionThreshold = 30; // 30 secondes sans activité
+        $gracePeriod = 60; // 60 secondes de grace period
+
+        // Vérifier activité player1
+        $player1Disconnected = $room->player1_last_activity 
+            && $now->diffInSeconds($room->player1_last_activity) > $disconnectionThreshold;
+
+        // Vérifier activité player2
+        $player2Disconnected = $room->player2_last_activity 
+            && $now->diffInSeconds($room->player2_last_activity) > $disconnectionThreshold;
+
+        // Cas 1: Les deux joueurs déconnectés
+        if ($player1Disconnected && $player2Disconnected) {
+            if (!$room->grace_period_started_at) {
+                $room->update([
+                    'grace_period_started_at' => $now,
+                    'disconnected_player' => 'both'
+                ]);
+            } elseif ($now->diffInSeconds($room->grace_period_started_at) >= $gracePeriod) {
+                // Finaliser: les deux perdent, aucun point
+                return $this->handleDisconnection($room, 'both');
+            }
+        }
+        // Cas 2: Seulement player1 déconnecté
+        elseif ($player1Disconnected && !$player2Disconnected) {
+            if (!$room->grace_period_started_at) {
+                $room->update([
+                    'grace_period_started_at' => $now,
+                    'disconnected_player' => 'player1'
+                ]);
+            } elseif ($now->diffInSeconds($room->grace_period_started_at) >= $gracePeriod) {
+                // Player2 gagne par forfait
+                return $this->handleDisconnection($room, 'player1');
+            }
+        }
+        // Cas 3: Seulement player2 déconnecté
+        elseif ($player2Disconnected && !$player1Disconnected) {
+            if (!$room->grace_period_started_at) {
+                $room->update([
+                    'grace_period_started_at' => $now,
+                    'disconnected_player' => 'player2'
+                ]);
+            } elseif ($now->diffInSeconds($room->grace_period_started_at) >= $gracePeriod) {
+                // Player1 gagne par forfait
+                return $this->handleDisconnection($room, 'player2');
+            }
+        }
+        // Cas 4: Les deux connectés - réinitialiser grace period si elle était active
+        else {
+            if ($room->grace_period_started_at) {
+                $room->update([
+                    'grace_period_started_at' => null,
+                    'disconnected_player' => null
+                ]);
+            }
+        }
+
+        // Calculer le temps restant de grace period
+        $gracePeriodRemaining = null;
+        if ($room->grace_period_started_at) {
+            $elapsed = $now->diffInSeconds($room->grace_period_started_at);
+            $gracePeriodRemaining = max(0, $gracePeriod - $elapsed);
+        }
+
+        return response()->json([
+            'player1_connected' => !$player1Disconnected,
+            'player2_connected' => !$player2Disconnected,
+            'disconnected_player' => $room->disconnected_player,
+            'grace_period_active' => $room->grace_period_started_at !== null,
+            'grace_period_remaining' => $gracePeriodRemaining,
+            'room_status' => $room->status
+        ]);
+    }
+
+    /**
+     * Finaliser le match en cas de déconnexion
+     */
+    protected function handleDisconnection(JackpotRoom $room, string $disconnectedPlayer)
+    {
+        return DB::transaction(function () use ($room, $disconnectedPlayer) {
+            $drawPoints = (int) JackpotSetting::get('jackpot_points_draw', 1);
+            $winPoints = (int) JackpotSetting::get('jackpot_points_win', 3);
+
+            if ($disconnectedPlayer === 'both') {
+                // Les deux déconnectés: aucun point, room fermée
+                $room->update([
+                    'status' => 'finished',
+                    'winner_id' => null,
+                    'finished_at' => now()
+                ]);
+
+                // Aucun point attribué
+
+                return response()->json([
+                    'status' => 'finished',
+                    'reason' => 'both_disconnected',
+                    'message' => 'Match annulé - Les deux joueurs déconnectés'
+                ]);
+            } elseif ($disconnectedPlayer === 'player1') {
+                // Player1 déconnecté: Player2 gagne par forfait
+                $room->update([
+                    'status' => 'finished',
+                    'winner_id' => $room->player2_id,
+                    'finished_at' => now()
+                ]);
+
+                WeeklyLeaderboard::addPoints($room->player2_id, $winPoints, 'win', $room->weekly_jackpot_id);
+                WeeklyLeaderboard::addPoints($room->player1_id, 0, 'losse', $room->weekly_jackpot_id);
+
+                return response()->json([
+                    'status' => 'finished',
+                    'reason' => 'player1_disconnected',
+                    'winner_id' => $room->player2_id,
+                    'message' => 'Victoire par forfait - Adversaire déconnecté'
+                ]);
+            } else { // player2 déconnecté
+                // Player2 déconnecté: Player1 gagne par forfait
+                $room->update([
+                    'status' => 'finished',
+                    'winner_id' => $room->player1_id,
+                    'finished_at' => now()
+                ]);
+
+                WeeklyLeaderboard::addPoints($room->player1_id, $winPoints, 'win', $room->weekly_jackpot_id);
+                WeeklyLeaderboard::addPoints($room->player2_id, 0, 'losse', $room->weekly_jackpot_id);
+
+                return response()->json([
+                    'status' => 'finished',
+                    'reason' => 'player2_disconnected',
+                    'winner_id' => $room->player1_id,
+                    'message' => 'Victoire par forfait - Adversaire déconnecté'
+                ]);
+            }
+        });
     }
 }

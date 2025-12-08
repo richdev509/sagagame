@@ -40,10 +40,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/jackpot/join-queue', [JackpotController::class, 'joinQueue']);
     Route::get('/jackpot/check-match', [JackpotController::class, 'checkMatch']);
     Route::post('/jackpot/leave-queue', [JackpotController::class, 'leaveQueue']);
+    Route::post('/jackpot/queue/heartbeat', [JackpotController::class, 'queueHeartbeat']);
     Route::get('/jackpot/current', [JackpotController::class, 'getCurrentJackpot']);
     Route::get('/jackpot/leaderboard', [JackpotController::class, 'getLeaderboard']);
     Route::get('/jackpot/room-data/{id}', [JackpotController::class, 'getRoom']);
     Route::post('/jackpot/room/{id}/move', [JackpotController::class, 'makeMove']);
+    Route::get('/jackpot/room/{id}/check-activity', [JackpotController::class, 'checkPlayerActivity']);
 
     // Power-ups routes (web)
     Route::get('/api/power-ups', [PowerUpController::class, 'index']);

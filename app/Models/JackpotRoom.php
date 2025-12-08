@@ -25,7 +25,9 @@ class JackpotRoom extends Model
         'turn_started_at',
         'player1_last_activity',
         'player2_last_activity',
-        'time_limit'
+        'time_limit',
+        'grace_period_started_at',
+        'disconnected_player'
     ];
 
     protected $casts = [
